@@ -89,7 +89,7 @@ try:
         master.step(t)
         if a.trace and time.monotonic() - begin > tick * 0.2:
             tick += 1
-            trace.append({"t": round(time.monotonic() - begin, 2), "plc": dict(v), "agv": dict(position),
+            trace.append({"t": round(time.monotonic() - begin, 2), "wall": time.time(), "plc": dict(v), "agv": dict(position),
                           "lost": [r.serial for r in master.robots.values() if r.lost],
                           "cell_agv": next((r.serial for r in master.robots.values()
                                             if r.task in cell.tasks), None),
