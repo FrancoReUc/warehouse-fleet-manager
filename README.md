@@ -25,8 +25,7 @@ The killed process is detected through its MQTT last will. One run of each: 20/2
 ![cell and fleet](docs/cell.gif)
 
 An OpenPLC program controls a simulated cell: it runs the belt and tells the UR5e when to pick. When the tote is full,
-it requests a transport over OPC UA
-(`fleet/plc.py`). The cell itself is a separate project and is not included here. [Video, 69 s](docs/cell_and_fleet.mp4).
+it requests a transport over OPC UA (`fleet/plc.py`). The cell itself is a separate project and is not included here.
 
     pip install asyncua
     PYTHONPATH=. python3 scripts/demo_cell.py --kill-first
@@ -37,7 +36,7 @@ it requests a transport over OPC UA
 | `tote_done` | fleet | the tote is on a vehicle; dropped again after the request drops |
 
 Two runs with the vehicle sent for the first tote killed: another one took over, and 3 of 3 and 2 of 2 totes were
-delivered. The video shows the second run; the tote in it is drawn afterwards from the recorded signals.
+delivered. The GIF shows the second run at 1.5x; the tote in it is drawn afterwards from the recorded signals.
 With no vehicle available the PLC stops with alarm 7 after 90 s. The PLC runs in real time, the vehicles 4x faster.
 
 ## Mixed fleet: AGVs and a humanoid
