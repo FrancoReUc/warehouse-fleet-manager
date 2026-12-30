@@ -1,0 +1,293 @@
+<!doctype html>
+<html data-lang="de" lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fleet manager for warehouse robots (VDA 5050)</title>
+<meta name="description" content="Interactive simulation of a VDA 5050 fleet manager with aisle closures and vehicle failures.">
+<style>
+:root{--bg:#f7f7f5;--fg:#1d2126;--mut:#5d656e;--card:#fff;--line:#dcdcd7;--acc:#2f5d7c;--rack:#e6e6e2;--lane:#a4a9ae;--bad:#9b3d2a}
+@media(prefers-color-scheme:dark){:root{--bg:#15171a;--fg:#e8e8e6;--mut:#a0a7ae;--card:#1d2024;--line:#30353b;--acc:#8ab6d4;--rack:#262a2f;--lane:#5f666d;--bad:#c9705b}}
+html[data-lang=de] [lang=en],html[data-lang=en] [lang=de]{display:none}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:20px 16px 48px}
+h1{font-size:1.6rem;line-height:1.2;margin:14px 0 6px} h2{font-size:1rem;margin:0 0 8px}
+.cap{font-size:.88rem;color:var(--mut);margin:-6px 0 16px}
+p{margin:0 0 12px} a{color:var(--acc)} .mut{color:var(--mut)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+button{font:inherit;font-size:.92rem;background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:7px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)} button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.main{padding:9px 18px;border-color:var(--acc);color:var(--acc)}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:16px}
+.stage{position:relative;padding:0;overflow:hidden}
+canvas{display:block;width:100%;aspect-ratio:17/14;touch-action:manipulation}
+.over{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;background:color-mix(in srgb,var(--card) 72%,transparent)}
+.over[hidden]{display:none}
+.over small{color:var(--fg);max-width:36ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;font-variant-numeric:tabular-nums}
+.stats b{display:block;font-size:1.2rem;font-weight:600;line-height:1.3}.stats span{font-size:.8rem;color:var(--mut)}
+.veh{list-style:none;margin:0;padding:0}
+.veh button{display:grid;grid-template-columns:14px 52px 1fr;gap:8px;align-items:center;width:100%;text-align:left;margin-bottom:6px}
+.dot{width:11px;height:11px}
+.log{list-style:none;margin:0;padding:0;font-size:.88rem;min-height:12.4em;font-variant-numeric:tabular-nums}
+.log li{display:grid;grid-template-columns:48px 1fr;gap:8px}.log b{font-weight:400;color:var(--mut)}
+pre{margin:0;font-size:.76rem;line-height:1.45;max-height:280px;overflow:auto}
+summary{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><a href="../"><span lang="de">Zum Portfolio</span><span lang="en">Portfolio</span></a>
+<button id="lang">DE / EN</button></div>
+<h1><span lang="de">Flottenmanager für Lagerroboter</span><span lang="en">Fleet manager for warehouse robots</span></h1>
+<p><span lang="de">Interaktive Simulation von vier Transportrobotern, die Kisten von Abhol- zu Abgabestationen bringen. Fahrspuren lassen sich per Klick sperren, Roboter per Klick außer Betrieb setzen.</span>
+<span lang="en">Interactive simulation of four transport robots carrying totes from pick to drop stations. Click an aisle to close it, or a robot to take it out of service.</span></p>
+<div class="grid">
+<div>
+<div class="bar">
+<button id="pause" disabled><span lang="de">Pause</span><span lang="en">Pause</span></button>
+<span class="bar" style="margin:0" id="speeds"></span>
+<button id="worst" disabled><span lang="de">Sperrung + Ausfall</span><span lang="en">Closure + failure</span></button>
+<button id="fix" disabled><span lang="de">Alles reparieren</span><span lang="en">Repair everything</span></button>
+</div>
+<div class="card stage"><canvas id="c" role="img" aria-label="Warehouse map with four robots"></canvas>
+<div class="over" id="over"><button class="main" id="start"><span lang="de">Simulation starten</span><span lang="en">Start simulation</span></button>
+<small id="note"><span lang="de">Lädt Python für den Browser (Pyodide, einige MB) von cdn.jsdelivr.net.</span><span lang="en">Loads Python for the browser (Pyodide, a few MB) from cdn.jsdelivr.net.</span></small></div></div>
+<p class="cap"><span lang="de"><b>Abb. 1.</b> Lagerlayout mit Einbahn-Fahrspuren. P: Abholstation, D: Abgabestation. Kreise: für einen Roboter reservierte Knoten. Gestrichelt: geplante Route. Durchgekreuzt: Roboter außer Betrieb.</span>
+<span lang="en"><b>Fig. 1.</b> Warehouse layout with one-way aisles. P: pick station, D: drop station. Circles: nodes reserved for a robot. Dashed: planned route. Crossed out: robot out of service.</span></p>
+</div>
+<div>
+<div class="card stats">
+<div><b id="done">0</b><span lang="de">geliefert</span><span lang="en">delivered</span></div>
+<div><b id="queue">0</b><span lang="de">wartend</span><span lang="en">waiting</span></div>
+<div><b id="replans">0</b><span lang="de">Umplanungen</span><span lang="en">reroutes</span></div></div>
+<div class="card"><h2><span lang="de">Roboter</span><span lang="en">Robots</span></h2><ul class="veh" id="veh"></ul>
+<p class="mut" style="font-size:.85rem;margin:0"><span lang="de">Klick: Ausfall oder Reparatur</span><span lang="en">Click: fail or repair</span></p></div>
+<div class="card"><h2><span lang="de">Ereignisse</span><span lang="en">Events</span></h2><ul class="log" id="log"></ul></div>
+</div></div>
+<details class="card" id="msg"><summary><span lang="de">Letzte VDA-5050-Nachricht (order)</span><span lang="en">Latest VDA 5050 message (order)</span></summary>
+<div class="bar" id="pick" style="margin-top:12px"></div><pre id="json"></pre></details>
+<div class="card"><h2><span lang="de">Methode</span><span lang="en">Method</span></h2>
+<p><span lang="de">Im Browser läuft derselbe Python-Code wie in den Tests. Jeder Roboter fährt nur auf Knoten, die für ihn reserviert sind; der Manager lehnt Reservierungen ab, die einen Ring wartender Roboter schließen würden. Die Nachrichten folgen VDA 5050 2.1.0 und werden in den Tests gegen die offiziellen JSON-Schemas geprüft.</span>
+<span lang="en">The browser runs the same Python code as the tests. A robot only drives onto nodes reserved for it, and the manager refuses reservations that would close a ring of waiting robots. Messages follow VDA 5050 2.1.0 and are checked against the official JSON schemas in the tests.</span></p>
+<p><span lang="de">In 1500 Läufen mit zufälligen Sperrungen, Ausfällen und Reparaturen kam nach der Freigabe jede Kiste an, ohne Kollision.</span>
+<span lang="en">In 1500 runs with random closures, failures and repairs, every tote arrived once the aisles were reopened, with no collisions.</span></p>
+<p style="margin:0" class="mut"><span lang="de">Grenzen: Die Roboter fahren als Punkte mit konstanter Geschwindigkeit, ohne Dynamik, Lokalisierung oder Sensorik. Es ist nur ein Teil von VDA 5050 umgesetzt.</span>
+<span lang="en">Limits: the robots move as points at constant speed, without dynamics, localisation or sensing. Only part of VDA 5050 is implemented.</span></p></div>
+</main>
+<script>
+const PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.29.5/full/";
+const FILES = ["bus", "layout", "master", "vda5050", "vehicle", "web"];
+const COLORS = ["#3f6484", "#8f7340", "#4f7a68", "#85607a"];
+const TEXT = {
+  de: {close: "Spur gesperrt:", open: "Spur frei:", fail: "Ausfall:", lost: "Kontakt verloren, wird umfahren:",
+       repair: "Repariert:", delivered: "Geliefert:", cancel: "Auftrag storniert:", replan: "Route geändert",
+       idle: "frei", driving: "fährt zur Abholung", loaded: "liefert", failed: "ausgefallen", gone: "Kontakt verloren",
+       holding: "wartet mit Kiste", loading: "Python wird geladen …", error: "Laden fehlgeschlagen. Bitte Verbindung prüfen und neu laden."},
+  en: {close: "Aisle closed:", open: "Aisle open:", fail: "Failure:", lost: "Contact lost, routing around:",
+       repair: "Repaired:", delivered: "Delivered:", cancel: "Order cancelled:", replan: "Route changed",
+       idle: "idle", driving: "driving to pick", loaded: "delivering", failed: "failed", gone: "contact lost",
+       holding: "waiting with tote", loading: "Loading Python …", error: "Loading failed. Check the connection and reload."}};
+const $ = id => document.getElementById(id), root = document.documentElement;
+const tr = key => TEXT[root.dataset.lang][key];
+const canvas = $("c"), ctx = canvas.getContext("2d");
+let demo = null, geo = null, snap = null, running = false, speed = 4, debt = 0, last = 0, picked = 0, hover = null;
+const angle = [Math.PI / 2, Math.PI / 2, Math.PI / 2, Math.PI / 2], before = [];
+
+const setLang = l => { root.lang = root.dataset.lang = l; if (snap) panel(); };
+if (!(navigator.language || "de").startsWith("de")) setLang("en");
+$("lang").onclick = () => setLang(root.dataset.lang == "de" ? "en" : "de");
+
+for (const s of [1, 4, 10]) {
+  const b = document.createElement("button");
+  b.textContent = s + "×"; b.setAttribute("aria-pressed", s == speed);
+  b.onclick = () => { speed = s; for (const o of $("speeds").children) o.setAttribute("aria-pressed", o == b); };
+  $("speeds").append(b);
+}
+COLORS.forEach((c, i) => {
+  const li = document.createElement("li");
+  li.innerHTML = `<button disabled><i class="dot" style="background:${c}"></i><span>AGV${i + 1}</span><span class="mut"></span></button>`;
+  li.firstChild.onclick = () => toggleVehicle(i);
+  $("veh").append(li);
+  const b = document.createElement("button");
+  b.textContent = `AGV${i + 1}`; b.setAttribute("aria-pressed", i == 0);
+  b.onclick = () => { picked = i; [...$("pick").children].forEach((o, k) => o.setAttribute("aria-pressed", k == i)); message(); };
+  $("pick").append(b);
+});
+
+// a static copy of the layout, so the map is visible before Python is loaded
+function staticGeometry() {
+  const pos = {}, edges = [], S = 3;
+  for (let c = 0; c < 6; c++) for (let r = 0; r < 4; r++) pos[`N${c}${r}`] = [c * S, r * S];
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) edges.push(r % 2 ? [`N${c + 1}${r}`, `N${c}${r}`] : [`N${c}${r}`, `N${c + 1}${r}`]);
+  for (let c = 0; c < 6; c++) for (let r = 0; r < 3; r++) edges.push(c % 2 ? [`N${c}${r}`, `N${c}${r + 1}`] : [`N${c}${r + 1}`, `N${c}${r}`]);
+  for (let i = 1; i < 5; i++) { pos["P" + i] = [i * S, -S]; edges.push(["P" + i, `N${i}0`]); }
+  return {pos, edges, sources: ["N03", "N23", "N43"], sinks: ["N11", "N32", "N51"]};
+}
+
+let unit = 1, W = 0, H = 0;
+function resize() {
+  const box = canvas.getBoundingClientRect(), d = devicePixelRatio || 1;
+  canvas.width = box.width * d; canvas.height = box.height * d;
+  ctx.setTransform(d, 0, 0, d, 0, 0); W = box.width; H = box.height; unit = W / 17; draw();
+}
+const px = ([x, y]) => [(x + 1) * unit, H - (y + 4) * unit];
+const css = name => getComputedStyle(root).getPropertyValue(name).trim();
+
+function draw() {
+  if (!geo || !W) return;
+  const lane = css("--lane"), bad = css("--bad"), fg = css("--fg"), u = unit;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = css("--rack");
+  for (let c = 0; c < 5; c++) for (let r = 0; r < 3; r++) {
+    const [x, y] = px([c * 3 + .7, r * 3 + 2.3]);
+    ctx.fillRect(x, y, 1.6 * u, 1.6 * u);
+  }
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const [names, letter] of [[geo.sources, "P"], [geo.sinks, "D"]]) for (const n of names) {
+    const [x, y] = px(geo.pos[n]);
+    ctx.fillStyle = css("--card"); ctx.strokeStyle = css("--mut"); ctx.lineWidth = .05 * u;
+    ctx.fillRect(x - .6 * u, y - .6 * u, 1.2 * u, 1.2 * u); ctx.strokeRect(x - .6 * u, y - .6 * u, 1.2 * u, 1.2 * u);
+    ctx.fillStyle = css("--mut"); ctx.font = `${.4 * u}px system-ui,sans-serif`; ctx.fillText(letter, x - .32 * u, y - .3 * u);
+  }
+  const closed = new Set((snap?.closed || []).map(e => e.join()));
+  for (const e of geo.edges) {
+    const [a, b] = e, [x1, y1] = px(geo.pos[a]), [x2, y2] = px(geo.pos[b]), shut = closed.has(e.join());
+    if (b[0] == "P") continue;
+    const hot = hover && hover.edge == e.join();
+    ctx.strokeStyle = shut ? bad : lane; ctx.lineWidth = shut ? .12 * u : hot ? .14 * u : .05 * u;
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, t = Math.atan2(y2 - y1, x2 - x1);
+    ctx.save(); ctx.translate(mx, my); ctx.lineWidth = .06 * u;
+    if (shut) {
+      ctx.lineWidth = .1 * u; ctx.beginPath(); ctx.moveTo(-.26 * u, -.26 * u); ctx.lineTo(.26 * u, .26 * u);
+      ctx.moveTo(-.26 * u, .26 * u); ctx.lineTo(.26 * u, -.26 * u); ctx.stroke();
+    } else if (a[0] == "N") {
+      ctx.rotate(t); ctx.beginPath(); ctx.moveTo(-.13 * u, -.17 * u); ctx.lineTo(.1 * u, 0); ctx.lineTo(-.13 * u, .17 * u); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (!snap) return;
+  for (const [node, who] of Object.entries(snap.owner)) {
+    const [x, y] = px(geo.pos[node]);
+    ctx.globalAlpha = .8; ctx.strokeStyle = COLORS[who.at(-1) - 1]; ctx.lineWidth = .05 * u;
+    ctx.beginPath(); ctx.arc(x, y, .85 * u, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  snap.robots.forEach((r, i) => {
+    if (r.failed || r.path.length < 2) return;
+    ctx.strokeStyle = COLORS[i]; ctx.lineWidth = .06 * u; ctx.setLineDash([.2 * u, .16 * u]);
+    const off = (i - 1.5) * .11 * u; ctx.beginPath(); ctx.moveTo(...px([r.x, r.y]).map(v => v + off));
+    for (const n of r.path.slice(1)) ctx.lineTo(...px(geo.pos[n]).map(v => v + off));
+    ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+  });
+  snap.robots.forEach((r, i) => {
+    const [x, y] = px([r.x, r.y]);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(-angle[i]);
+    ctx.fillStyle = r.failed ? "#6a6f75" : COLORS[i];
+    ctx.beginPath(); ctx.roundRect(-.6 * u, -.42 * u, 1.2 * u, .84 * u, .06 * u); ctx.fill();
+    if (hover && hover.robot == i) { ctx.strokeStyle = fg; ctx.lineWidth = .08 * u; ctx.stroke(); }
+    ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.fillRect(.42 * u, -.28 * u, .09 * u, .56 * u);
+    if (r.loaded) { ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = .06 * u; ctx.strokeRect(-.46 * u, -.3 * u, .74 * u, .6 * u); }
+    ctx.restore();
+    ctx.fillStyle = "#fff"; ctx.font = `600 ${.5 * u}px system-ui,sans-serif`; ctx.fillText(i + 1, x, y);
+    if (r.failed) {
+      ctx.strokeStyle = bad; ctx.lineWidth = .1 * u; ctx.beginPath();
+      ctx.moveTo(x - .7 * u, y - .7 * u); ctx.lineTo(x + .7 * u, y + .7 * u);
+      ctx.moveTo(x - .7 * u, y + .7 * u); ctx.lineTo(x + .7 * u, y - .7 * u); ctx.stroke();
+    }
+  });
+}
+
+function hit(ev) {
+  const box = canvas.getBoundingClientRect();
+  const x = (ev.clientX - box.left) / unit - 1, y = (H - (ev.clientY - box.top)) / unit - 4;
+  let best = null, dist = .8;
+  snap.robots.forEach((r, i) => { const d = Math.hypot(r.x - x, r.y - y); if (d < dist) { dist = d; best = {robot: i}; } });
+  if (best) return best;
+  dist = .75;
+  for (const e of geo.edges) {
+    if (e[0][0] == "P" || e[1][0] == "P") continue;
+    const [x1, y1] = geo.pos[e[0]], [x2, y2] = geo.pos[e[1]];
+    const k = Math.min(1, Math.max(0, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / 9));
+    const d = Math.hypot(x1 + k * (x2 - x1) - x, y1 + k * (y2 - y1) - y);
+    if (d < dist) { dist = d; best = {edge: e.join(), pair: e}; }
+  }
+  return best;
+}
+const refresh = () => { snap = JSON.parse(demo.snapshot()); panel(); draw(); };
+const toggleVehicle = i => { if (demo) { demo.toggle_vehicle(i); refresh(); } };
+canvas.onclick = ev => {
+  if (!demo) return;
+  const h = hit(ev); if (!h) return;
+  if (h.edge) { demo.toggle_aisle(...h.pair); refresh(); } else toggleVehicle(h.robot);
+};
+canvas.onpointermove = ev => { if (demo && ev.pointerType == "mouse") { hover = hit(ev); canvas.style.cursor = hover ? "pointer" : ""; draw(); } };
+canvas.onpointerleave = () => { hover = null; draw(); };
+
+function message() { $("json").textContent = demo ? JSON.stringify(JSON.parse(demo.last_order(picked)), null, 1) : ""; }
+function panel() {
+  for (const k of ["done", "queue", "replans"]) $(k).textContent = snap[k];
+  snap.robots.forEach((r, i) => { $("veh").children[i].firstChild.lastChild.textContent = tr(r.state == "lost" ? "gone" : r.state); });
+  $("log").innerHTML = snap.events.map(([t, k, who]) => `<li><b>${t} s</b><span>${tr(k)} ${who}</span></li>`).join("");
+  if ($("msg").open) message();
+}
+$("msg").ontoggle = message;
+
+let lastPanel = 0;
+function loop(now) {
+  if (running) {
+    debt = Math.min(debt + (now - last) / 1000 * speed / .1, 40);
+    const n = Math.floor(debt);
+    if (n) {
+      debt -= n; snap = JSON.parse(demo.step(n));
+      snap.robots.forEach((r, i) => {
+        const b = before[i] || r;
+        if (Math.hypot(r.x - b.x, r.y - b.y) > .02) angle[i] = Math.atan2(r.y - b.y, r.x - b.x);
+        before[i] = r;
+      });
+      draw();
+    }
+    if (now - lastPanel > 200) { panel(); lastPanel = now; }
+  }
+  last = now; requestAnimationFrame(loop);
+}
+$("pause").onclick = () => { running = !running; $("pause").setAttribute("aria-pressed", !running); };
+$("worst").onclick = () => {
+  if (!snap.closed.some(e => e.join() == "N12,N22")) demo.toggle_aisle("N12", "N22");
+  let i = snap.robots.findIndex(r => !r.failed && r.state != "idle" && r.path.length > 1);
+  if (i >= 0) demo.toggle_vehicle(i);
+  refresh();
+};
+$("fix").onclick = () => {
+  for (const e of snap.closed) demo.toggle_aisle(...e);
+  snap.robots.forEach((r, i) => { if (r.failed) demo.toggle_vehicle(i); });
+  refresh();
+};
+$("start").onclick = async () => {
+  $("start").disabled = true; $("note").textContent = tr("loading");
+  try {
+    await new Promise((ok, no) => {
+      const s = document.createElement("script"); s.src = PYODIDE + "pyodide.js"; s.onload = ok; s.onerror = no; document.head.append(s);
+    });
+    const py = await loadPyodide({indexURL: PYODIDE});
+    py.FS.mkdirTree("/home/pyodide/fleet");
+    await Promise.all(FILES.map(async f => {
+      const r = await fetch(`fleet/${f}.py`); if (!r.ok) throw Error(f);
+      py.FS.writeFile(`/home/pyodide/fleet/${f}.py`, await r.text());
+    }));
+    demo = py.runPython("from fleet.web import Demo\nDemo(int(__import__('time').time()))");
+    geo = JSON.parse(demo.geometry());
+    for (const b of document.querySelectorAll("button")) b.disabled = false;
+    $("over").hidden = true; running = true; last = performance.now(); refresh();
+  } catch (err) { console.error(err); $("note").textContent = tr("error"); $("start").disabled = false; }
+};
+geo = staticGeometry(); new ResizeObserver(resize).observe(canvas); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
